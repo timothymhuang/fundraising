@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fundraising Progress Bar</title>
+
+  <!-- Load Inter Font from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Configure Tailwind with Inter font and custom accent color -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            accent: '#002554',
+          },
+        },
+      },
+    };
+  </script>
+</head>
+<body class="bg-white text-black font-sans antialiased m-0 p-0">
+  <!-- Main Wrapper: Centers content cleanly inside an iframe or full browser window -->
+  <main class="w-full min-h-screen flex items-center justify-center p-4 sm:p-6 bg-white">
+    <section
+      class="w-full max-w-2xl bg-white rounded-2xl p-4 sm:p-6"
+      aria-label="Fundraising Progress"
+    >
+      <!-- Top Row: Animated Current Amount, Goal Text, and Percentage Pill -->
+      <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <!-- Animated Dollar Counter -->
+          <span
+            id="current-amount"
+            class="text-3xl sm:text-4xl font-extrabold tracking-tight text-black tabular-nums"
+          >
+            $0
+          </span>
+          <span class="text-sm sm:text-base font-medium text-black">
+            raised of <span id="goal-amount" class="font-bold text-black">$2,900</span> goal
+          </span>
+        </div>
+
+        <!-- Animated Percentage Badge -->
+        <span
+          id="percent-badge"
+          class="inline-flex items-center px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-accent text-white tabular-nums"
+        >
+          0%
+        </span>
+      </div>
+
+      <!-- Horizontal Progress Bar Track -->
+      <div
+        id="progress-track"
+        class="w-full h-5 sm:h-6 bg-gray-200 rounded-full overflow-hidden shadow-inner"
+        role="progressbar"
+        aria-valuenow="0"
+        aria-valuemin="0"
+        aria-valuemax="2900"
+      >
+        <!-- Animated Progress Fill -->
+        <div
+          id="progress-fill"
+          class="h-full bg-accent rounded-full will-change-[width]"
+          style="width: 0%;"
+        ></div>
+      </div>
+
+      <!-- Bottom Row: Remaining Amount & Status -->
+      <div class="flex items-center justify-between mt-3 text-xs sm:text-sm text-black">
+        <span id="status-text" class="font-medium text-black">
+          Every contribution helps
+        </span>
+        <span id="remaining-amount" class="font-semibold text-accent tabular-nums">
+          $2,900 to go
+        </span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * =========================================================================
+     * EASY CONFIGURATION
+     * Update the numbers below to change your fundraising progress.
+     *
+     * TIP: You can also override these directly in your iframe URL without
+     * editing this file! Example:
+     *   https://your-site.com/?current=250&goal=2900
+     * =========================================================================
+     */
+    const CONFIG = {
+      currentAmount: 103,      // Current amount raised (in dollars)
+      goalAmount: 2900,        // Fundraising goal (in dollars)
+      animationDuration: 1500, // Animation length in milliseconds (e.g., 1500 = 1.5 seconds)
+      currencySymbol: '$',     // Currency prefix
+    };
+
+    /**
+     * Parses optional URL query parameters (?current=...&goal=...)
+     * and falls back to CONFIG values if not provided or invalid.
+     */
+    function getFundraisingValues() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlCurrent = parseFloat(params.get('current'));
+        const urlGoal = parseFloat(params.get('goal'));
+
+        const current = !isNaN(urlCurrent) && urlCurrent >= 0
+          ? urlCurrent
+          : CONFIG.currentAmount;
+
+        const goal = !isNaN(urlGoal) && urlGoal > 0
+          ? urlGoal
+          : CONFIG.goalAmount;
+
+        return { current, goal };
+      } catch (error) {
+        console.error('Error reading URL parameters, using default CONFIG:', error);
+        return {
+          current: CONFIG.currentAmount,
+          goal: CONFIG.goalAmount,
+        };
+      }
+    }
+
+    /**
+     * Formats a number with commas and currency symbol (e.g., 2900 -> "$2,900").
+     */
+    function formatCurrency(amount) {
+      const hasDecimals = amount % 1 !== 0;
+      const formatted = new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: hasDecimals ? 2 : 0,
+        maximumFractionDigits: hasDecimals ? 2 : 0,
+      }).format(amount);
+      return `${CONFIG.currencySymbol}${formatted}`;
+    }
+
+    /**
+     * Cubic ease-out function for a smooth deceleration effect.
+     */
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    /**
+     * Runs the synchronized number count-up and horizontal bar fill animation.
+     */
+    function initProgressBar() {
+      try {
+        const { current, goal } = getFundraisingValues();
+
+        // Grab DOM elements
+        const currentEl = document.getElementById('current-amount');
+        const goalEl = document.getElementById('goal-amount');
+        const percentEl = document.getElementById('percent-badge');
+        const fillEl = document.getElementById('progress-fill');
+        const trackEl = document.getElementById('progress-track');
+        const remainingEl = document.getElementById('remaining-amount');
+        const statusEl = document.getElementById('status-text');
+
+        // Calculate target metrics
+        const rawPercentage = goal > 0 ? (current / goal) * 100 : 0;
+        const clampedBarWidth = Math.min(Math.max(rawPercentage, 0), 100);
+        const remaining = Math.max(goal - current, 0);
+
+        // Set static goal & accessibility attributes
+        goalEl.textContent = formatCurrency(goal);
+        trackEl.setAttribute('aria-valuemax', goal);
+        trackEl.setAttribute('aria-valuenow', current);
+
+        // Update status message if goal is reached
+        if (current >= goal) {
+          statusEl.textContent = 'Goal reached! Thank you!';
+        }
+
+        // Respect user's reduced-motion accessibility setting
+        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const duration = prefersReducedMotion ? 0 : CONFIG.animationDuration;
+
+        // Helper to render a specific frame of the animation
+        function renderFrame(progress) {
+          const animatedAmount = current * progress;
+          const animatedWidth = clampedBarWidth * progress;
+          const animatedPercent = rawPercentage * progress;
+          const animatedRemaining = Math.max(goal - animatedAmount, 0);
+
+          // Display rounded integer during count-up, exact value at completion
+          const displayAmount = progress < 1 ? Math.floor(animatedAmount) : current;
+          const displayRemaining = progress < 1 ? Math.ceil(animatedRemaining) : remaining;
+
+          currentEl.textContent = formatCurrency(displayAmount);
+          fillEl.style.width = `${animatedWidth.toFixed(2)}%`;
+
+          // Show 1 decimal place if under 10% (e.g., 3.6%), otherwise whole number
+          const percentText = rawPercentage > 0 && rawPercentage < 10
+            ? `${animatedPercent.toFixed(1)}%`
+            : `${Math.round(animatedPercent)}%`;
+          percentEl.textContent = percentText;
+
+          remainingEl.textContent = displayRemaining > 0
+            ? `${formatCurrency(displayRemaining)} to go`
+            : '100% Funded';
+        }
+
+        // If reduced motion is enabled, jump straight to final state
+        if (duration === 0) {
+          renderFrame(1);
+          return;
+        }
+
+        // Start animation loop on next animation frame
+        let startTime = null;
+
+        function animate(timestamp) {
+          if (!startTime) startTime = timestamp;
+          const elapsed = timestamp - startTime;
+          const linearProgress = Math.min(elapsed / duration, 1);
+          const easedProgress = easeOutCubic(linearProgress);
+
+          renderFrame(easedProgress);
+
+          if (linearProgress < 1) {
+            requestAnimationFrame(animate);
+          }
+        }
+
+        // Small initial delay so the iframe finishes painting before animating
+        setTimeout(() => {
+          requestAnimationFrame(animate);
+        }, 150);
+      } catch (error) {
+        console.error('Failed to initialize fundraising progress bar:', error);
+      }
+    }
+
+    // Trigger animation once the page has finished loading
+    window.addEventListener('load', initProgressBar);
+  </script>
+</body>
+</html>
